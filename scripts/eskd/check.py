@@ -6,6 +6,8 @@
   E END   - конец провода ни к чему не подходит (нет вывода, узла, зажима, стрелки, общей точки)
   E THRU  - провод проходит через корпус УГО или блок
   E OVER  - провода наложены друг на друга
+  W WIDTH - провод отличается по толщине от стандартной линии связи
+  W RASTER- на листе с проводами есть растровая подложка
   W GAP   - параллельные провода ближе 3 мм (ГОСТ 2.701-2008, 5.3.4)
   E TXT   - надпись ближе 0,25 мм к линии или касается УГО
   E TT    - надписи наезжают друг на друга
@@ -98,6 +100,15 @@ def check(s, dpi=200, text=True):
 
     area = s.area()
     segs = [g for g in s.segs if g.role in ('wire', 'bus', 'sym')]
+    # Проверяем фактическую толщину, включая изменения после отрисовки.
+    wires = [a for a, role in s.line_artists if role == 'wire' and a.get_visible()]
+    for artist in wires:
+        width = artist.get_linewidth() / core.MM_PT
+        xy = artist.get_xydata()
+        if len(xy) >= 2 and not math.isclose(width, core.LINE, abs_tol=1e-6):
+            add('W', 'WIDTH', xy[0], f'провод {width:.3f} мм, ожидается {core.LINE:.3f} мм')
+    if wires and any(im.get_visible() for im in s.ax.images):
+        add('W', 'RASTER', area[:2], 'на листе есть растр: проверьте стыки и толщину линий вручную')
     grid = _Grid(segs)
     dots = [(d[0], d[1]) for d in s.dots if d[3][0] not in ('arrester',)]
     pins = s.pins

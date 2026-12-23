@@ -86,10 +86,20 @@ class Chips(object):
         return pins, h
 
     @symbol
-    def opamp(self, x, y, ref='', pins=('3', '2', '1'), w=12, h=15, inv_top=False):
+    def opamp(self, x, y, ref='', pins=('3', '2', '1'), w=12, h=15, inv_top=False, supply=None):
         """ОУ (ГОСТ 2.759-82, табл. 4, п. 1.1): прямоугольник, «▷∞», инвертирующий вход - с кружком.
-        (x, y) - центр. Возвращает {'+', '-', 'o'}."""
-        self.rect(x - w / 2.0, y - h / 2.0, w, h)
+        (x, y) - центр сигнальной части. supply=('8', '4') добавляет поле питания
+        снизу и выводы V+ и V- справа, сохраняя координаты входов и выхода."""
+        bottom = y - h / 2.0
+        if supply is not None:
+            vplus, vminus = supply
+            if w < 12:
+                raise ValueError('ОУ с полем питания требует ширины от 12 мм')
+            right = x + w / 2.0
+            self.rect(x - w / 2.0, bottom - 10, w, h + 10)
+            self.line([(right - 8, bottom - 10), (right - 8, bottom), (right, bottom)])
+        else:
+            self.rect(x - w / 2.0, bottom, w, h)
         self.text(x, y + h / 2.0 - 3.6, '▷∞', h=3.0)
         yt, yb = y + 2.5, y - 2.5
         yn, yi = (yb, yt) if inv_top else (yt, yb)
@@ -101,6 +111,13 @@ class Chips(object):
         self.text(x - w / 2.0 - 3.0, yn + 0.8 + H_PIN / 2, pins[0], h=H_PIN)
         self.text(x - w / 2.0 - 3.6, yi + 1.3 + H_PIN / 2, pins[1], h=H_PIN)
         self.text(x + w / 2.0 + 2.5, y + 0.8 + H_PIN / 2, pins[2], h=H_PIN)
+        if supply is not None:
+            for key, label, num, offset in [('V+', '+U', vplus, 2.5), ('V-', '-U', vminus, 7.5)]:
+                yp = bottom - offset
+                p[key] = (right + 5, yp)
+                self.line([(right, yp), p[key]])
+                self.text(right - 4, yp, label, h=H_PIN)
+                self.text(right + 2.5, yp + 0.8 + H_PIN / 2, str(num), h=H_PIN)
         for q in p.values():
             self.pin(q)
         if ref:
@@ -207,6 +224,79 @@ class Chips(object):
             self.text(x + w / 2.0, y + h / 2.0 + (len(lines) - 1) * 2.8 - k * 5.6, s,
                       h=H_REF if k == 0 else H_VAL)
         return Block(x, y, w, h)
+
+    @symbol
+    def conn_table(self, x, y, rows, ref='', side='l', cw=10, nw=14, step=6):
+        """Разъём/клеммник в виде таблицы «Конт. | Цепь» (ГОСТ 2.702-2011).
+        (x, y) - левый верхний угол; rows = [(номер, цепь), ...]; side='l'|'r' - сторона выводов.
+        Возвращает {номер: (px, py)}."""
+        left = (side == 'l')
+        w = cw + nw
+        right = x + w
+        sep = x + (cw if left else nw)
+        h = step * (len(rows) + 1)
+        self.rect(x, y - h, w, h)
+        self.line([(sep, y), (sep, y - h)])
+        if ref:
+            self.ref(ref, x + w / 2.0, y)
+            self.text(x + w / 2.0, y + 1.5 + H_REF / 2, ref, h=H_REF)
+        pins = {}
+        for i, (pin, net) in enumerate([('Конт.', 'Цепь')] + list(rows)):
+            yy = y - i * step
+            if i:
+                self.line([(x, yy), (right, yy)])
+            yc = yy - step / 2.0
+            a, b = (str(pin), str(net)) if left else (str(net), str(pin))
+            self.text((x + sep) / 2.0, yc, a, h=H_PIN)
+            self.text((right + sep) / 2.0, yc, b, h=H_PIN)
+            if i:
+                pt = (x if left else right, yc)
+                self.pin(pt)
+                pins[str(pin)] = pt
+        return pins
+
+    @symbol
+    def unit_table(self, x, y, left_rows, right_rows, ref='', typ='', gap=4, cw=10, nw=14, step=6,
+                   top_pad=6, bot_pad=7):
+        """Устройство/модуль (блок питания, плата) с таблицами «Конт. | Цепь» и «Цепь | Конт.»
+        по ГОСТ 2.702-2011 (ГОСТ 2.701-2008). (x, y) - левый верхний угол внешнего контура.
+        Возвращает ({номер: (px, py)}, w, h)."""
+        tw = cw + nw
+        w = 2 * tw + gap
+        n_rows = max(len(left_rows), len(right_rows))
+        h = top_pad + step * (n_rows + 1) + bot_pad
+        ty = y - top_pad
+        self.line([(x, ty), (x, y), (x + w, y), (x + w, ty)])
+        yb = y - h
+        tl_bot = ty - step * (len(left_rows) + 1)
+        tr_bot = ty - step * (len(right_rows) + 1)
+        self.line([(x, tl_bot), (x, yb), (x + w, yb), (x + w, tr_bot)])
+        pins = {}
+        for side, sx, rows in (('l', x, left_rows), ('r', x + tw + gap, right_rows)):
+            left = (side == 'l')
+            right = sx + tw
+            sep = sx + (cw if left else nw)
+            th = step * (len(rows) + 1)
+            self.rect(sx, ty - th, tw, th)
+            self.line([(sep, ty), (sep, ty - th)])
+            for i, (pin, net) in enumerate([('Конт.', 'Цепь')] + list(rows)):
+                yy = ty - i * step
+                if i:
+                    self.line([(sx, yy), (right, yy)])
+                yc = yy - step / 2.0
+                a, b = (str(pin), str(net)) if left else (str(net), str(pin))
+                self.text((sx + sep) / 2.0, yc, a, h=H_PIN)
+                self.text((right + sep) / 2.0, yc, b, h=H_PIN)
+                if i:
+                    pt = (sx if left else right, yc)
+                    self.pin(pt)
+                    pins[str(pin)] = pt
+        if ref:
+            self.ref(ref, x + w / 2.0, y)
+            self.text(x + w / 2.0, y + 1.5 + H_REF / 2, ref, h=H_REF)
+        if typ:
+            self.text(x + w / 2.0, yb + bot_pad / 2.0, typ, h=H_VAL)
+        return pins, w, h
 
     @symbol
     def outline(self, x, y, w, h, ref=''):

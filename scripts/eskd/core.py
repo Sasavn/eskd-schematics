@@ -158,6 +158,13 @@ class Sheet(object):
                 self.segs.append(Seg(a, b, own, role, lw))
         return own
 
+    def normalize_wires(self):
+        """Привести уже нарисованные провода к LINE. Шины, УГО и рамку не менять."""
+        for artist, role in self.line_artists:
+            if role == 'wire':
+                artist.set_linewidth(LINE * MM_PT)
+        self.segs[:] = [g._replace(lw=LINE) if g.role == 'wire' else g for g in self.segs]
+
     def wire(self, *pts):
         """Линия электрической связи (провод)."""
         saved, self._own = self._own, []
