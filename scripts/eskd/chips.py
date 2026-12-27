@@ -86,26 +86,47 @@ class Chips(object):
         return pins, h
 
     @symbol
-    def opamp(self, x, y, ref='', pins=('3', '2', '1'), w=12, h=15, inv_top=False):
+    def opamp(self, x, y, ref='', pins=('3', '2', '1'), w=12, h=15, inv_top=False, supply=None, supply_labels=('+U', '−U')):
         """ОУ (ГОСТ 2.759-82, табл. 4, п. 1.1): прямоугольник, «▷∞», инвертирующий вход - с кружком.
-        (x, y) - центр. Возвращает {'+', '-', 'o'}."""
-        self.rect(x - w / 2.0, y - h / 2.0, w, h)
+        (x, y) - центр сигнальной части. supply=('8', '4') добавляет поле питания
+        справа. Для общего провода задай supply_labels=('+U', '0V')."""
+        right = x + w / 2.0
+        bottom = y - h / 2.0
+        if supply is not None:
+            vplus, vminus = supply
+            if w < 12:
+                raise ValueError('ОУ с полем питания требует ширины от 12 мм')
+            plus, minus = supply_labels
+            right += 8
+            self.rect(x - w / 2.0, bottom - 10, w + 8, h + 10)
+            self.line([(right - 8, bottom - 10), (right - 8, y + h / 2.0)])
+            self.line([(right - 8, bottom), (right, bottom)])
+        else:
+            self.rect(x - w / 2.0, bottom, w, h)
         self.text(x, y + h / 2.0 - 3.6, '▷∞', h=3.0)
         yt, yb = y + 2.5, y - 2.5
         yn, yi = (yb, yt) if inv_top else (yt, yb)
-        p = {'+': (x - w / 2.0 - 5, yn), '-': (x - w / 2.0 - 5, yi), 'o': (x + w / 2.0 + 5, y)}
+        p = {'+': (x - w / 2.0 - 5, yn), '-': (x - w / 2.0 - 5, yi), 'o': (right + 5, y)}
         self.line([p['+'], (x - w / 2.0, yn)])
         self.line([p['-'], (x - w / 2.0 - 1.6, yi)])
         self.circle(x - w / 2.0 - 0.8, yi, 0.8)
-        self.line([(x + w / 2.0, y), p['o']])
+        self.line([(right, y), p['o']])
         self.text(x - w / 2.0 - 3.0, yn + 0.8 + H_PIN / 2, pins[0], h=H_PIN)
         self.text(x - w / 2.0 - 3.6, yi + 1.3 + H_PIN / 2, pins[1], h=H_PIN)
-        self.text(x + w / 2.0 + 2.5, y + 0.8 + H_PIN / 2, pins[2], h=H_PIN)
+        self.text(right + 2.5, y + 0.8 + H_PIN / 2, pins[2], h=H_PIN)
+        if supply is not None:
+            for key, label, num, offset in [('V+', plus, vplus, 2.5), ('V-', minus, vminus, 7.5)]:
+                yp = bottom - offset
+                p[key] = (right + 5, yp)
+                self.line([(right, yp), p[key]])
+                self.text(right - 4, yp, label, h=H_PIN)
+                self.text(right + 2.5, yp + 0.8 + H_PIN / 2, str(num), h=H_PIN)
         for q in p.values():
             self.pin(q)
         if ref:
-            self.ref(ref, x, y)
-            self.text(x, y + h / 2.0 + 1.2 + H_REF / 2, ref, h=H_REF)
+            center = (x - w / 2.0 + right) / 2
+            self.ref(ref, center, y)
+            self.text(center, y + h / 2.0 + 1.2 + H_REF / 2, ref, h=H_REF)
         return p
 
     @symbol

@@ -121,3 +121,93 @@ def test_run_checks_parts_list(tmp_path):
         return s
     n = eskd.run({'a': sheet}, str(tmp_path), pe=[('C1', 'К10-17б', 1, ''), ('R1', 'С2-33Н', 1, '')])
     assert n == 1
+
+
+def test_normalize_only_signal_wires(tmp_path):
+    from eskd import core
+    s = Sheet(stamp=False)
+    s.line([(40, 100), (55, 100), (55, 115)], lw=0.57)
+    wire = s.line_artists[-1][0]
+    s.gnd(55, 115)
+    s.line([(70, 120), (92, 120)], role='bus', lw=0.8)
+    others = [(a, a.get_linewidth()) for a, role in s.line_artists if role != 'wire']
+    assert [i[1] for i in check.check(s)].count('WIDTH') == 1
+    s.normalize_wires()
+    assert wire.get_linewidth() == core.LINE * core.MM_PT
+    assert all(g.lw == core.LINE for g in s.segs if g.role == 'wire')
+    assert all(a.get_linewidth() == old for a, old in others)
+    assert 'WIDTH' not in codes(s)
+    wire.set_linewidth(2)
+    assert 'WIDTH' in codes(s)
+    s.normalize_wires()
+    s.save(str(tmp_path / 'wire.png'), dpi=72, quiet=True)
+    assert (tmp_path / 'wire.pdf').read_bytes().startswith(b'%PDF')
+
+
+def test_mixed_raster_warning():
+    s = Sheet(stamp=False)
+    image = s.ax.imshow([[1]], extent=(30, 95, 140, 180))
+    assert 'RASTER' not in codes(s)
+    s.wire((40, 150), (72, 150))
+    assert 'RASTER' in codes(s)
+    image.set_visible(False)
+    assert 'RASTER' not in codes(s)
+
+
+def test_integrated_opamp_supply():
+    s = Sheet(stamp=False)
+    old = s.opamp(60, 200, 'DA1.2')
+    p = s.opamp(60, 150, 'DA1.1', supply=('8', '4'), supply_labels=('+U', '0V'))
+    assert set(old) == {'+', '-', 'o'}
+    assert all(p[k] == (x, y - 50) for k, (x, y) in old.items() if k != 'o')
+    assert p['o'] == (79, 150)
+    assert '0V' in [t.get_text() for t in s.ax.texts]
+    assert p['V+'] == (79, 140) and p['V-'] == (79, 135)
+    s.power(*p['V+'], '+3,3 В', d='r')
+    s.gnd(*p['V-'])
+    assert not [i for i in check.check(s) if i[0] == 'E']
+
+
+def test_conn_and_unit_tables():
+    s = Sheet(stamp=False)
+    xs = s.conn(175, 114, 'XS1', [('1', '+3,3 В'), ('2', 'GND')], side='l')
+    assert set(xs) == {'1', '2'}
+    s.wire(xs['1'], (xs['1'][0] - 8, xs['1'][1]))
+    s.power(xs['1'][0] - 8, xs['1'][1], '+3,3 В', d='l')
+    s.wire(xs['2'], (xs['2'][0] - 8, xs['2'][1]))
+    s.gnd(xs['2'][0] - 8, xs['2'][1])
+
+    a1, w, h = s.unit_table(
+        40, 120,
+        [('1', 'AC/L'), ('2', 'AC/N')],
+        [('3', '+12 В'), ('4', '0 В')],
+        ref='A1', typ='IRM-10-12',
+    )
+    assert set(a1) == {'1', '2', '3', '4'} and w == 60 and h == 28
+    assert a1['1'] == (35, 106.5) and a1['2'] == (35, 101.5)
+    s.wire(a1['1'], (a1['1'][0] - 8, a1['1'][1]))
+    s.brk(a1['1'][0] - 8, a1['1'][1], 'l', 'L', inward=True)
+    s.wire(a1['2'], (a1['2'][0] - 8, a1['2'][1]))
+    s.brk(a1['2'][0] - 8, a1['2'][1], 'l', 'N', inward=True)
+    s.wire(a1['3'], (a1['3'][0] + 8, a1['3'][1]))
+    s.power(a1['3'][0] + 8, a1['3'][1], '+12 В', d='r')
+    s.wire(a1['4'], (a1['4'][0] + 8, a1['4'][1]))
+    s.gnd(a1['4'][0] + 8, a1['4'][1])
+    assert not [i for i in check.check(s) if i[0] == 'E']
+
+
+def test_supply_field():
+    s = Sheet(stamp=False)
+    s.opamp(60, 150, supply=('8', '4'))
+    assert '−U' in [t.get_text() for t in s.ax.texts]
+    assert any(list(line.get_xdata()) == [66, 66] and list(line.get_ydata()) == [132.5, 157.5]
+               for line in s.ax.lines)
+
+
+def test_unit_table_thru():
+    for start, end in [((70, 125), (70, 85)), ((35, 118), (105, 118)), ((35, 95), (105, 95))]:
+        s = Sheet(stamp=False)
+        s.unit_table(40, 120, [('1', '~CS'), ('2', 'GND')], [('3', 'OUT')])
+        assert 'CS' in [t.get_text() for t in s.ax.texts]
+        s.wire(start, end)
+        assert 'THRU' in codes(s)
