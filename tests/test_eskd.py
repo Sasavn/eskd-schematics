@@ -157,10 +157,12 @@ def test_mixed_raster_warning():
 def test_integrated_opamp_supply():
     s = Sheet(stamp=False)
     old = s.opamp(60, 200, 'DA1.2')
-    p = s.opamp(60, 150, 'DA1.1', supply=('8', '4'))
+    p = s.opamp(60, 150, 'DA1.1', supply=('8', '4'), supply_labels=('+U', '0V'))
     assert set(old) == {'+', '-', 'o'}
-    assert all(p[k] == (x, y - 50) for k, (x, y) in old.items())
-    assert p['V+'] == (71, 140) and p['V-'] == (71, 135)
+    assert all(p[k] == (x, y - 50) for k, (x, y) in old.items() if k != 'o')
+    assert p['o'] == (79, 150)
+    assert '0V' in [t.get_text() for t in s.ax.texts]
+    assert p['V+'] == (79, 140) and p['V-'] == (79, 135)
     s.power(*p['V+'], '+3,3 В', d='r')
     s.gnd(*p['V-'])
     assert not [i for i in check.check(s) if i[0] == 'E']
@@ -168,7 +170,7 @@ def test_integrated_opamp_supply():
 
 def test_conn_and_unit_tables():
     s = Sheet(stamp=False)
-    xs = s.conn_table(140, 120, [('1', '+3,3 В'), ('2', 'GND')], ref='XS1')
+    xs = s.conn(175, 114, 'XS1', [('1', '+3,3 В'), ('2', 'GND')], side='l')
     assert set(xs) == {'1', '2'}
     s.wire(xs['1'], (xs['1'][0] - 8, xs['1'][1]))
     s.power(xs['1'][0] - 8, xs['1'][1], '+3,3 В', d='l')
@@ -181,7 +183,8 @@ def test_conn_and_unit_tables():
         [('3', '+12 В'), ('4', '0 В')],
         ref='A1', typ='IRM-10-12',
     )
-    assert set(a1) == {'1', '2', '3', '4'} and w == 52 and h == 31
+    assert set(a1) == {'1', '2', '3', '4'} and w == 60 and h == 28
+    assert a1['1'] == (35, 106.5) and a1['2'] == (35, 101.5)
     s.wire(a1['1'], (a1['1'][0] - 8, a1['1'][1]))
     s.brk(a1['1'][0] - 8, a1['1'][1], 'l', 'L', inward=True)
     s.wire(a1['2'], (a1['2'][0] - 8, a1['2'][1]))
@@ -191,3 +194,20 @@ def test_conn_and_unit_tables():
     s.wire(a1['4'], (a1['4'][0] + 8, a1['4'][1]))
     s.gnd(a1['4'][0] + 8, a1['4'][1])
     assert not [i for i in check.check(s) if i[0] == 'E']
+
+
+def test_supply_field():
+    s = Sheet(stamp=False)
+    s.opamp(60, 150, supply=('8', '4'))
+    assert '−U' in [t.get_text() for t in s.ax.texts]
+    assert any(list(line.get_xdata()) == [66, 66] and list(line.get_ydata()) == [132.5, 157.5]
+               for line in s.ax.lines)
+
+
+def test_unit_table_thru():
+    for start, end in [((70, 125), (70, 85)), ((35, 118), (105, 118)), ((35, 95), (105, 95))]:
+        s = Sheet(stamp=False)
+        s.unit_table(40, 120, [('1', '~CS'), ('2', 'GND')], [('3', 'OUT')])
+        assert 'CS' in [t.get_text() for t in s.ax.texts]
+        s.wire(start, end)
+        assert 'THRU' in codes(s)

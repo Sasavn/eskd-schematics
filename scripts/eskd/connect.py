@@ -178,7 +178,24 @@ class Connect(object):
         """Соединитель таблицей вместо УГО (ГОСТ 2.702-2011, 5.3.25-5.3.26): графы «Конт.» и «Цепь»;
         (x, y) - левый верхний угол, выводы со стороны side. rows: [(номер, цепь)]. Возвращает {номер: конец}."""
         w, h = wc + wn, 5 * (len(rows) + 1)
-        self.rect(x, y - h, w, h)
+        pins = self._contact_table(x, y, rows, side, wc, wn, plen)
+        up = lab == 'u'
+        yt = y + 1.2 + H_REF / 2 if up else y - h - 1.2 - H_REF / 2
+        self.ref(ref, x + w / 2, yt)
+        self.text(x + w / 2, yt, ref, h=H_REF)
+        if note:
+            dd = H_REF / 2 + 1.0 + H_VAL / 2
+            self.text(x + w / 2, yt + (dd if up else -dd), note, h=H_VAL)
+        return pins
+
+    def _contact_table(self, x, y, rows, side, wc, wn, plen, inside=False):
+        w, h = wc + wn, 5 * (len(rows) + 1)
+        if inside:
+            # Внешняя сторона уже нарисована контуром модуля.
+            outer, inner = (x, x + w) if side == 'l' else (x + w, x)
+            self.line([(outer, y), (inner, y), (inner, y - h), (outer, y - h)])
+        else:
+            self.rect(x, y - h, w, h)
         xn = x + wc if side == 'r' else x
         xc = x if side == 'r' else x + wn
         xs = x + wc if side == 'r' else x + wn
@@ -198,11 +215,26 @@ class Connect(object):
                 self.line([a, b])
             self.pin(b)
             pins[str(num)] = b
-        up = lab == 'u'
-        yt = y + 1.2 + H_REF / 2 if up else y - h - 1.2 - H_REF / 2
-        self.ref(ref, x + w / 2, yt)
-        self.text(x + w / 2, yt, ref, h=H_REF)
-        if note:
-            dd = H_REF / 2 + 1.0 + H_VAL / 2
-            self.text(x + w / 2, yt + (dd if up else -dd), note, h=H_VAL)
         return pins
+
+    @symbol
+    def unit_table(self, x, y, left_rows, right_rows, ref='', typ='', gap=4, cw=8, nw=20, plen=5,
+                   top_pad=6, bot_pad=7):
+        """Устройство/модуль (блок питания, плата) с таблицами «Конт. | Цепь» и «Цепь | Конт.»
+        по ГОСТ 2.702-2011 (ГОСТ 2.701-2008). (x, y) - левый верхний угол внешнего контура.
+        Возвращает ({номер: (px, py)}, w, h)."""
+        tw = cw + nw
+        w = 2 * tw + gap
+        n_rows = max(len(left_rows), len(right_rows))
+        h = top_pad + 5 * (n_rows + 1) + bot_pad
+        ty = y - top_pad
+        yb = y - h
+        self.rect(x, yb, w, h)
+        pins = self._contact_table(x, ty, left_rows, 'l', nw, cw, plen, inside=True)
+        pins.update(self._contact_table(x + tw + gap, ty, right_rows, 'r', nw, cw, plen, inside=True))
+        if ref:
+            self.ref(ref, x + w / 2.0, y)
+            self.text(x + w / 2.0, y + 1.5 + H_REF / 2, ref, h=H_REF)
+        if typ:
+            self.text(x + w / 2.0, yb + bot_pad / 2.0, typ, h=H_VAL)
+        return pins, w, h
